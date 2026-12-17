@@ -60,6 +60,8 @@
         return;
       }
 
+      keepLoginAcrossRefresh(frame);
+
       frame.addEventListener('load', function () {
         status.classList.add('hidden');
         frame.classList.remove('hidden');
@@ -75,6 +77,44 @@
         }
       }, 15000);
     })();
+
+    // Keeps the app's login token for it, so a page refresh doesn't log the user out.
+    // Browsers may block storage inside the embedded app, but this page can always store it.
+    // Only the app inside our own iframe, served from Google's Apps Script domain, is answered.
+    function keepLoginAcrossRefresh(frame) {
+      const STORAGE_KEY = 'sms_session_token';
+      const NS = 'sms-session';
+      const APP_ORIGIN = /^https:\/\/[a-z0-9-]+\.googleusercontent\.com$/;
+
+      function isInsideOurFrame(win) {
+        for (let w = win, hops = 0; w && hops < 5; w = w.parent, hops++) {
+          if (w === frame.contentWindow) return true;
+          if (w === window) return false;
+        }
+        return false;
+      }
+
+      window.addEventListener('message', function (event) {
+        const data = event.data;
+        if (!data || data.ns !== NS) return;
+        if (!APP_ORIGIN.test(event.origin) || !isInsideOurFrame(event.source)) return;
+
+        try {
+          if (data.action === 'set' && typeof data.token === 'string') {
+            localStorage.setItem(STORAGE_KEY, data.token);
+          } else if (data.action === 'clear') {
+            localStorage.removeItem(STORAGE_KEY);
+          } else if (data.action === 'get') {
+            event.source.postMessage(
+              { ns: NS, action: 'token', token: localStorage.getItem(STORAGE_KEY) },
+              event.origin
+            );
+          }
+        } catch (e) {
+          // Storage unavailable (e.g. private mode): the user just logs in again.
+        }
+      });
+    }
   </script>
 </body>
 </html>
