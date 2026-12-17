@@ -8,7 +8,7 @@
 
 // ====== CONFIG ======
 // You can paste EITHER the bare Sheet ID, OR the full Sheet URL — both work.
-const SPREADSHEET_ID = '1KQ2h8iCv5ajwJ-3gVR7SN7TTdlCpdus4nqA2ffa35IM'; // Google Sheet ID (a full Sheet URL also works) 
+const SPREADSHEET_ID = '1A4Qif7trbnMdqRug_KX18peQ9ycf804CcVR-yQ4YKAY'; // Google Sheet ID (a full Sheet URL also works)
 const APP_TITLE = 'Student Management System - Dr. P. D. Polytechnic, Amravati';
 
 // Logo (base64) used in the report-card PDF header.
@@ -47,7 +47,22 @@ const ATT_TOKEN_TTL_MS = 12*60*60*1000;
 
 const INSTITUTE_NAME = 'Dr.Panjabrao Deshmukh Polytechnic, Amravati';
 const DEPT_NAME      = 'Computer Engineering Dept';
-const CLASS_NAME     = 'Sixth Semester Computer Engineering (CO-6-K)';
+// ====== Term / class config ======
+// Switch between semesters here ONLY: set ACTIVE_TERM to 'ODD' (Jul-Dec) or 'EVEN' (Jan-Jun),
+// then Save and redeploy (Deploy -> Manage deployments -> Edit -> New version).
+// Everything else (class dropdowns, default class, batches, SPI, report headers) follows it.
+const ACTIVE_TERM = 'EVEN';
+const TERM_CONFIG = {
+  ODD:  { classes: ['CO-1-K', 'CO-3-K', 'CO-5-K'], mainClassLabel: 'Fifth Semester Computer Engineering' },
+  EVEN: { classes: ['CO-2-K', 'CO-4-K', 'CO-6-K'], mainClassLabel: 'Sixth Semester Computer Engineering' }
+};
+if (!TERM_CONFIG[ACTIVE_TERM]) throw new Error('ACTIVE_TERM must be "ODD" or "EVEN".');
+
+// All classes the app can hold students for.
+const ALL_CLASSES = TERM_CONFIG[ACTIVE_TERM].classes;
+// Main class: attendance is taken inside the app, with batch-wise practicals and SPI (final year).
+const CLASS_NAME_SHORT = ALL_CLASSES[ALL_CLASSES.length - 1];
+const CLASS_NAME = TERM_CONFIG[ACTIVE_TERM].mainClassLabel + ' (' + CLASS_NAME_SHORT + ')';
 const PASS_THRESHOLD = 75;
 const SH_ATT_SUBJECTS = 'AttendanceSubjects'; // admin-managed attendance subject list (semester-wise)
 
@@ -536,7 +551,7 @@ function _ensureSpiColumn(){
   if(head.indexOf('spi')<0){ sh.getRange(1,lastCol+1).setValue('spi'); }
 }
 
-// List CO-6-K students with their current SPI-eligibility flag (for the admin selection screen).
+// List main-class (CLASS_NAME_SHORT) students with their current SPI-eligibility flag (for the admin selection screen).
 function listSpiEligibility(token){
   _requireAdmin(token);
   _ensureSpiColumn();
@@ -579,7 +594,7 @@ function listStudentsWithBatch(token, classFilter){
   const list=readTable(SH_STUDENTS)
     .filter(s=>{
       const c=norm(s.className);
-      // For CO-6-K also include blank-class rows (older data uploaded before classes were tagged).
+      // For the main class also include blank-class rows (older data uploaded before classes were tagged).
       return c===want || (isCO5K && String(s.className||'').trim()==='');
     })
     .map(s=>({
@@ -617,7 +632,7 @@ function attAddStudent(token, s){
   if(readTable(SH_STUDENTS).some(x=>String(x.enrollment).trim()===enr))
     return {ok:false,msg:'A student with this enrollment already exists.'};
 
-  // Class: must be one of the classes the app manages. Defaults to CO-6-K.
+  // Class: must be one of the classes the app manages. Defaults to the main class (CLASS_NAME_SHORT).
   let cls=String(s.className||'').trim().toUpperCase();
   const match=ALL_CLASSES.filter(c=>_normCls(c)===_normCls(cls))[0];
   cls = match || CLASS_NAME_SHORT;
@@ -712,7 +727,7 @@ function uploadStudentList(token, payload){
 
     // The class these uploaded students belong to (this upload replaces ONLY this class).
     // The class these uploaded students belong to (this upload replaces ONLY this class).
-    // Chosen by the admin on the upload screen; defaults to CO-6-K.
+    // Chosen by the admin on the upload screen; defaults to the main class (CLASS_NAME_SHORT).
     let uploadClass = CLASS_NAME_SHORT;
     if(payload.className){
       const want=_normCls(payload.className);
@@ -729,7 +744,7 @@ function uploadStudentList(token, payload){
     const removedEnr={};          // enrollments of the old uploaded-class rows being replaced
     allData.forEach(r=>{
       const cls = clsCol>=0 ? _norm(r[clsCol]) : '';
-      if(cls===uploadClassNorm){ removedEnr[String(r[enrCol]).trim()]=true; } // old CO-6-K -> drop
+      if(cls===uploadClassNorm){ removedEnr[String(r[enrCol]).trim()]=true; } // old row of this class -> drop
       else if(String(r[enrCol]).trim()!==''){ keptRows.push(r); }             // other class -> keep
     });
 
@@ -774,7 +789,7 @@ function addStudent(token, s){
   const sh = getSheet(SH_STUDENTS);
   const exists = readTable(SH_STUDENTS).some(x => String(x.enrollment).trim() === String(s.enrollment).trim());
   if (exists) return { ok:false, msg:'Enrollment already exists' };
-  // Batches (A/B/C) apply only to CO-6-K, whose practicals are batch-wise.
+  // Batches (A/B/C) apply only to the main class (CLASS_NAME_SHORT), whose practicals are batch-wise.
   const batch = _normCls(s.className)===_normCls(CLASS_NAME_SHORT) ? _batchOf(s.rollNo) : '';
   sh.appendRow([s.enrollment, s.name, s.className, s.rollNo, batch, s.email || '', s.mobile || '']);
   // student login (username = password = enrollment, consistent across the app)
@@ -1394,7 +1409,7 @@ function getStudentsFor(token, subject, batch){
   const SUBJECTS=_subjects();
   // Students belong to whichever class the subject itself is tagged with (its "semester" field),
   // not a single hardcoded class — this is what lets different subjects serve different classes
-  // (e.g. a CO-2-K subject pulls CO-2-K students, a CO-6-K subject pulls CO-6-K students).
+  // (e.g. a CO-1-K subject pulls CO-1-K students, a CO-5-K subject pulls CO-5-K students).
   const norm=v=>String(v||'').toUpperCase().replace(/[^A-Z0-9]/g,'');
   const subjClass = (SUBJECTS[subject] && SUBJECTS[subject].semester) ? SUBJECTS[subject].semester : CLASS_NAME_SHORT;
   const TARGET=norm(subjClass);
@@ -2032,8 +2047,8 @@ function getMyAttendance(token){
   if(!me) return {ok:false,msg:'Your record was not found. Please contact the office.'};
 
   // (1) LIVE app-tracked subjects — for any class, but ONLY subjects that belong to this student's
-  // own class. Marks are stored by roll number, so without this a CO-6-K student could pick up a
-  // CO-2-K subject's marks that happen to share their roll number.
+  // own class. Marks are stored by roll number, so without this a CO-5-K student could pick up a
+  // CO-1-K subject's marks that happen to share their roll number.
   const myCls=_normCls(me.className);
   const myKeys=Object.keys(SUBJECTS).filter(k=> _normCls(SUBJECTS[k].semester||CLASS_NAME_SHORT)===myCls);
   const liveSubjects=[];
@@ -2061,7 +2076,7 @@ function getMyAttendance(token){
     });
   }
 
-  // (2) UPLOADED summary subjects — for any class (CO-2-K, CO-4-K, or CO-6-K extra subjects).
+  // (2) UPLOADED summary subjects — for any class (CO-1-K, CO-3-K, or CO-5-K extra subjects).
   const uploaded=readTable(SH_ATTSUMMARY).filter(r=>String(r.enrollment).trim()===en);
   const uploadedSubjects=uploaded.map(r=>{
     const p=r.present===''||r.present===undefined?null:Number(r.present);
@@ -2094,10 +2109,5 @@ function _reportFolder(){
 }
 
 
-// Class name applied to uploaded students (Fifth Sem Computer Engg).
-const CLASS_NAME_SHORT = 'CO-6-K';
-
-// All classes the app can hold students for. CO-6-K is the class whose attendance is
-// taken inside the app; the others are maintained via the uploaded attendance summary.
-const ALL_CLASSES = ['CO-2-K', 'CO-4-K', 'CO-6-K'];
+// Class list for the UI dropdowns (configured in TERM_CONFIG at the top of this file).
 function getClassList(token){ _requireStaff(token); return ALL_CLASSES.slice(); }
