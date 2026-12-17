@@ -8,7 +8,7 @@
 
 // ====== CONFIG ======
 // You can paste EITHER the bare Sheet ID, OR the full Sheet URL — both work.
-const SPREADSHEET_ID = 'https://docs.google.com/spreadsheets/d/1A4Qif7trbnMdqRug_KX18peQ9ycf804CcVR-yQ4YKAY/edit?gid=1113897459#gid=1113897459'; // <-- paste the Sheet ID or URL
+const SPREADSHEET_ID = '1A4Qif7trbnMdqRug_KX18peQ9ycf804CcVR-yQ4YKAY'; // Google Sheet ID (a full Sheet URL also works)
 const APP_TITLE = 'Student Management System - Dr. P. D. Polytechnic, Amravati';
 
 // Logo (base64) used in the report-card PDF header.
@@ -1546,7 +1546,11 @@ function saveAttendance(token, payload){
   const setCell=(rowIdx,name,val)=>{ const c=col(name); if(c>0) sessSheet.getRange(rowIdx,c).setValue(val); };
 
   if(sid){
-    // editing existing: remove old marks for this session
+    // editing existing: the session must exist and belong to this same subject
+    const existing=readTable(SH_SESSIONS).find(x=>String(x.sessionId)===String(sid));
+    if(!existing) return {ok:false,msg:'That session no longer exists.'};
+    if(String(existing.subject).trim()!==String(subject).trim()) return {ok:false,msg:'This session belongs to a different subject.'};
+    // remove old marks for this session, then rewrite them from the edited roster
     _deleteRowsWhere(SH_ATTMARKS,'sessionId',v=>v===String(sid));
     const data=sessSheet.getDataRange().getValues();
     for(let i=1;i<data.length;i++){
@@ -1614,11 +1618,29 @@ function getSession(token, sessionId){
   const sess=readTable(SH_SESSIONS).find(x=>String(x.sessionId)===String(sessionId));
   if(!sess) return {ok:false,msg:'Session not found'};
   _assertSubjectAllowed(token, sess.subject);
-  const marks=readTable(SH_ATTMARKS).filter(m=>String(m.sessionId)===String(sessionId))
-                .map(m=>({roll:String(m.roll),status:m.status}));
-  const markMap={}; marks.forEach(m=>markMap[m.roll]=m.status);
-  const students=getStudentsFor(token, sess.subject, sess.batch);
-  students.forEach(st=> st.status = markMap[st.roll] || 'P');
+  const SUBJ=_subjects();
+  // The saved marks for THIS session — these, and only these, are what gets edited.
+  const markMap={};
+  readTable(SH_ATTMARKS).filter(m=>String(m.sessionId)===String(sessionId))
+    .forEach(m=>{ markMap[String(m.roll).trim()]=String(m.status||'P').trim().toUpperCase(); });
+
+  // Look students up by roll within the subject's own class (no batch / SPI filtering), so a
+  // student saved in this session always appears even if their batch has changed since.
+  const norm=v=>String(v||'').toUpperCase().replace(/[^A-Z0-9]/g,'');
+  const subjClass=(SUBJ[sess.subject] && SUBJ[sess.subject].semester) ? SUBJ[sess.subject].semester : CLASS_NAME_SHORT;
+  const isDefault=norm(subjClass)===norm(CLASS_NAME_SHORT);
+  const byRoll={};
+  readTable(SH_STUDENTS)
+    .filter(s=> norm(s.className)===norm(subjClass) || (isDefault && String(s.className||'').trim()===''))
+    .forEach(s=>{ byRoll[String(s.rollNo).trim()]={roll:String(s.rollNo).trim(),enrollment:String(s.enrollment),name:_s(s.name),
+                                                    batch:String(s.batch||'').replace('*','')}; });
+
+  const students=Object.keys(markMap).map(r=>{
+    const st=byRoll[r] || {roll:r,enrollment:'',name:'(student not found)',batch:''};
+    st.status=(['P','A','L'].indexOf(markMap[r])>=0)?markMap[r]:'P';
+    return st;
+  }).sort((a,b)=>Number(a.roll)-Number(b.roll));
+
   return {ok:true, session:{sessionId:String(sess.sessionId),subject:_s(sess.subject),date:_d(sess.date),time:_t(sess.time),batch:_s(sess.batch),topic:_s(sess.topic)}, students:students};
 }
 
