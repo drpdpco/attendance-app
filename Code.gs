@@ -8,7 +8,7 @@
 
 // ====== CONFIG ======
 // You can paste EITHER the bare Sheet ID, OR the full Sheet URL — both work.
-const SPREADSHEET_ID = '1A4Qif7trbnMdqRug_KX18peQ9ycf804CcVR-yQ4YKAY'; // Google Sheet ID (a full Sheet URL also works)
+const SPREADSHEET_ID = '1KQ2h8iCv5ajwJ-3gVR7SN7TTdlCpdus4nqA2ffa35IM'; // Google Sheet ID (a full Sheet URL also works)
 const APP_TITLE = 'Student Management System - Dr. P. D. Polytechnic, Amravati';
 
 // Logo (base64) used in the report-card PDF header.
